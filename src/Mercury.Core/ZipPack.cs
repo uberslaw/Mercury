@@ -106,6 +106,11 @@ public static class ZipPack
 
     public static CopyMapping BindUnpack(Job job, CopyMapping mapping)
     {
+        if (job.Options?.UnpackAfterCopy != true || job.Catcher is not null)
+        {
+            return mapping;
+        }
+
         var zip = FindSourceZip(mapping);
         if (zip is null)
         {
@@ -809,8 +814,7 @@ public static class ZipPack
 
             if (ShouldSkipExtract(destPath, size, lastWriteUtc, overwrite, job?.Options))
             {
-                if (job is not null && !string.IsNullOrEmpty(sourcePath) && File.Exists(sourcePath)
-                    && !PathsEqual(sourcePath, zipFull))
+                if (job is not null && sourcePath is not null && CanCopyMetadataFromSource(sourcePath, zipFull))
                 {
                     FileMetadata.ApplyCopiedFile(sourcePath, destPath, job.Options, log, job.Id, name);
                 }
@@ -874,8 +878,7 @@ public static class ZipPack
                 }
 
                 File.Move(temp, destPath);
-                if (job is not null && !string.IsNullOrEmpty(sourcePath) && File.Exists(sourcePath)
-                    && !PathsEqual(sourcePath, zipFull))
+                if (job is not null && sourcePath is not null && CanCopyMetadataFromSource(sourcePath, zipFull))
                 {
                     FileMetadata.ApplyCopiedFile(sourcePath, destPath, job.Options, log, job.Id, name);
                 }
@@ -1116,6 +1119,12 @@ public static class ZipPack
 
         return journal.IssueCount() - issuesBefore;
     }
+
+    private static bool CanCopyMetadataFromSource(string? sourcePath, string zipFull) =>
+        sourcePath is { Length: > 0 }
+        && File.Exists(sourcePath)
+        && !PathsEqual(sourcePath, zipFull)
+        && !IsZipFile(sourcePath);
 
     private static bool IsDirectoryEntry(ZipArchiveEntry entry) =>
         entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\') || entry.Length == 0 && string.IsNullOrEmpty(Path.GetFileName(entry.FullName.TrimEnd('/', '\\')));

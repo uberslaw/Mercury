@@ -884,15 +884,15 @@ public sealed class CopyEngine : ICopyEngine
         IJobLog log,
         string name)
     {
-        if (pack)
-        {
-            log.Info(job.Id, name,
-                "Pack as zip writes a transport zip then unpacks at dest (both exist until unpack finishes).");
-        }
-        else if (job.Options.UnpackAfterCopy)
+        if (job.Options.UnpackAfterCopy)
         {
             log.Info(job.Id, name,
                 "Unpack zip copies one source zip then unpacks on dest (source zip is kept unless Move is on).");
+        }
+        else if (pack)
+        {
+            log.Info(job.Id, name,
+                "Pack as zip writes a transport zip then unpacks at dest (both exist until unpack finishes).");
         }
 
         foreach (var group in mappings.GroupBy(m => JobDestinations.UserDest(m), StringComparer.OrdinalIgnoreCase))

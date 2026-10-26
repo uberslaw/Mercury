@@ -82,6 +82,23 @@ public class CopyPipelineTests
     }
 
     [Fact]
+    public void UnpackAfterCopyUsesCopyingThenUnpacking()
+    {
+        var stages = CopyPipeline.For(new Job(), hasJournalFiles: false, pack: false, unpackAfterCopy: true);
+        Assert.Equal(
+            [
+                "Preparing destination",
+                "Enumerating source",
+                "Checking destination space",
+                "Copying",
+                "Unpacking",
+                "Verifying",
+                "Writing rundown"
+            ],
+            stages.Select(s => s.Label));
+    }
+
+    [Fact]
     public void ResumeSkipsEnumerateAndSpaceCheck()
     {
         var stages = CopyPipeline.For(new Job(), hasJournalFiles: true, pack: false);

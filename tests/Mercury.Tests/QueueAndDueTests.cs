@@ -258,6 +258,43 @@ public class JobDueTests
             }
         }
     }
+
+    [Fact]
+    public void QueueStoreRoundtripsUnpackAfterCopy()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mercury-queue-unpack-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var paths = new AppPaths(root);
+            QueueStore.Save(paths,
+            [
+                new Job
+                {
+                    Name = "from-usb",
+                    SourcePath = @"E:\payload.zip",
+                    DestinationPath = @"D:\fast",
+                    Options = new JobOptions { UnpackAfterCopy = true }
+                }
+            ]);
+
+            var loaded = QueueStore.Load(paths);
+            Assert.Single(loaded);
+            Assert.True(loaded[0].Options.UnpackAfterCopy);
+            Assert.Contains("Unpack zip", JobOptionBadges.For(loaded[0]));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch
+            {
+                // temp leftover is OK
+            }
+        }
+    }
 }
 
 public class LiveSpeedTests

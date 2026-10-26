@@ -148,6 +148,29 @@ public class CopyShapeTests
     }
 
     [Fact]
+    public void PreviewUnpackZipLandsInZipNameFolder()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "mercury-unz-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        var dest = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "mercury-unz-dst-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        var zip = Path.Combine(dir, "payload.zip");
+        File.WriteAllText(zip, "PK");
+        try
+        {
+            var wrapped = CopyShape.PreviewLandingPath(zip, dest, includeSourceFolderName: true, unpackAfterCopy: true);
+            Assert.Equal(Path.Combine(dest, "payload"), wrapped, ignoreCase: true);
+            var contents = CopyShape.PreviewLandingPath(zip, dest, includeSourceFolderName: false, unpackAfterCopy: true);
+            Assert.Equal(dest, contents, ignoreCase: true);
+            var asFile = CopyShape.PreviewLandingPath(zip, dest, includeSourceFolderName: true, unpackAfterCopy: false);
+            Assert.Equal(Path.Combine(dest, "payload.zip"), asFile, ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            Directory.Delete(dest, true);
+        }
+    }
+
+    [Fact]
     public void PreviewDriveRootAndFile()
     {
         Assert.Equal(

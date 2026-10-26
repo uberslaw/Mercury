@@ -288,6 +288,180 @@ public class PackAndVerifyTests
         }
     }
     [Fact]
+    public async Task UnpackAfterCopyCopiesZipThenUnpacksOnDest()
+    {
+        var (src, dest, paths) = CreateTrees();
+        try
+        {
+            File.WriteAllText(Path.Combine(src, "a.txt"), "alpha");
+            Directory.CreateDirectory(Path.Combine(src, "sub"));
+            File.WriteAllText(Path.Combine(src, "sub", "b.bin"), "beta");
+            var zip = Path.Combine(Path.GetDirectoryName(src)!, "payload.zip");
+            ZipFile.CreateFromDirectory(src, zip, CompressionLevel.NoCompression, includeBaseDirectory: false);
+
+            var job = NewJob(zip, dest, pack: false);
+            job.SourceKind = SourceKind.File;
+            job.Options.UnpackAfterCopy = true;
+            await RunAsync(job, paths);
+
+            Assert.True(job.Status == JobStatus.Completed, $"status={job.Status} msg={job.ResultMessage}");
+            Assert.Contains("Unpacked", job.ResultMessage);
+            var landing = Path.Combine(dest, "payload");
+            Assert.True(File.Exists(Path.Combine(landing, "a.txt")));
+            Assert.True(File.Exists(Path.Combine(landing, "sub", "b.bin")));
+            Assert.Equal("alpha", File.ReadAllText(Path.Combine(landing, "a.txt")));
+            Assert.True(File.Exists(zip), "source zip must stay unless Move is on");
+            Assert.False(Directory.Exists(Path.Combine(landing, ZipPack.TransportFolder)));
+            Assert.Equal(2, job.SourceFiles);
+        }
+        finally
+        {
+            Cleanup(src, dest, paths);
+        }
+    }
+
+    [Fact]
+    public async Task UnpackAfterCopyFindsMercuryTransportZipInFolder()
+    {
+        var (src, dest, paths) = CreateTrees();
+        try
+        {
+            File.WriteAllText(Path.Combine(src, "note.txt"), "hello");
+            var packed = Path.Combine(src, ZipPack.TransportFolder);
+            Directory.CreateDirectory(packed);
+            var zip = Path.Combine(Path.GetDirectoryName(src)!, "Photos-transport.zip");
+            ZipFile.CreateFromDirectory(src, zip, CompressionLevel.NoCompression, includeBaseDirectory: false);
+            var transport = Path.Combine(packed, "Photos-transport.zip");
+            File.Move(zip, transport);
+            zip = transport;
+
+            var job = NewJob(src, dest, pack: false);
+            job.Options.UnpackAfterCopy = true;
+            await RunAsync(job, paths);
+
+            Assert.True(job.Status == JobStatus.Completed, $"status={job.Status} msg={job.ResultMessage}");
+            var destFolder = Path.Combine(dest, Path.GetFileName(src));
+            Assert.True(File.Exists(Path.Combine(destFolder, "note.txt")));
+            Assert.Equal("hello", File.ReadAllText(Path.Combine(destFolder, "note.txt")));
+            Assert.True(File.Exists(zip));
+            Assert.False(Directory.Exists(Path.Combine(destFolder, ZipPack.TransportFolder)));
+        }
+        finally
+        {
+            Cleanup(src, dest, paths);
+        }
+    }
+
+    [Fact]
+    public async Task UnpackAfterCopyMoveDeletesSourceZip()
+    {
+        var (src, dest, paths) = CreateTrees();
+        try
+        {
+            File.WriteAllText(Path.Combine(src, "a.txt"), "alpha");
+            var zip = Path.Combine(Path.GetDirectoryName(src)!, "move-me.zip");
+            ZipFile.CreateFromDirectory(src, zip, CompressionLevel.NoCompression, includeBaseDirectory: false);
+
+            var job = NewJob(zip, dest, pack: false);
+            job.SourceKind = SourceKind.File;
+            job.Options.UnpackAfterCopy = true;
+            job.Options.Move = true;
+            await RunAsync(job, paths);
+
+            Assert.True(job.Status == JobStatus.Completed, $"status={job.Status} msg={job.ResultMessage}");
+            Assert.Contains("Moved complete", job.ResultMessage, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(dest, "move-me", "a.txt")));
+            Assert.False(File.Exists(zip));
+        }
+        finally
+        {
+            Cleanup(src, dest, paths);
+        }
+    }
+
+    [Fact]
+    public async Task UnpackAfterCopyDryRunWritesNothing()
+    {
+        var (src, dest, paths) = CreateTrees();
+        try
+        {
+            File.WriteAllText(Path.Combine(src, "a.txt"), "alpha");
+            var zip = Path.Combine(Path.GetDirectoryName(src)!, "dry.zip");
+            ZipFile.CreateFromDirectory(src, zip, CompressionLevel.NoCompression, includeBaseDirectory: false);
+
+            var job = NewJob(zip, dest, pack: false);
+            job.SourceKind = SourceKind.File;
+            job.Options.UnpackAfterCopy = true;
+            job.Options.DryRun = true;
+            await RunAsync(job, paths);
+
+            Assert.Equal(JobStatus.Completed, job.Status);
+            Assert.StartsWith("Dry run:", job.ResultMessage);
+            Assert.True(File.Exists(zip));
+            Assert.False(File.Exists(Path.Combine(dest, "dry", "a.txt")));
+        }
+        finally
+        {
+            Cleanup(src, dest, paths);
+        }
+    }
+
+    [Fact]
+    public void UnpackAfterCopyIgnoresCatcher()
+    {
+        var mapping = new CopyMapping
+        {
+            Kind = SourceKind.File,
+            SourceRoot = @"E:\",
+            DestRoot = @"D:\fast",
+            SingleFile = true,
+            SingleFileName = "payload.zip",
+            SourceZipPath = @"E:\payload.zip"
+        };
+        var job = new Job
+        {
+            Options = new JobOptions { UnpackAfterCopy = true },
+            Catcher = new CatcherTarget { PublicHost = "127.0.0.1", PublicPort = 8443 }
+        };
+        Assert.False(ZipPack.AppliesUnpack(job, mapping));
+        Assert.Same(mapping, ZipPack.BindUnpack(job, mapping));
+    }
+
+    [Fact]
+    public void UnpackAfterCopyDisablesPackAsZipWhenZipFound()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mercury-unpack-applies-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(root, "usb");
+        var dest = Path.Combine(root, "ssd");
+        Directory.CreateDirectory(src);
+        Directory.CreateDirectory(dest);
+        var zip = Path.Combine(src, "payload.zip");
+        File.WriteAllText(zip, "PK");
+        try
+        {
+            var mapping = CopyShape.Resolve(zip, dest);
+            var job = new Job
+            {
+                Options = new JobOptions { PackAsZip = true, UnpackAfterCopy = true }
+            };
+            var bound = ZipPack.BindUnpack(job, mapping);
+            Assert.True(ZipPack.AppliesUnpack(job, bound));
+            Assert.False(ZipPack.Applies(job, bound));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch
+            {
+                // temp leftover is OK
+            }
+        }
+    }
+
+    [Fact]
     public void CompressedMediaSkipsVideoArchivesAndImages()
     {
         Assert.True(CompressedMedia.IsAlreadyCompressed(@"D:\clip.mkv"));

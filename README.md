@@ -15,6 +15,8 @@ Speed limits (per-job Max MB/s, global min/max, and **Throttle to X MB/s when no
 
 **Small files / USB:** leave **Small Files** off unless you want to force packing everything eligible. Mercury plans at the start of the job: already-compressed and large files copy immediately while small-file pockets are packed (stored zip). Uncertain pockets sample about 256 MB. **Skip Compressed** (default on) plus **Settings → Pack / skip extensions** control which types never pack or are opted in. **Extensions…** on Job options opens that Settings page. Packed zips unpack to a normal folder tree and are deleted — do not open the zip in Explorer.
 
+**Unpack zip** (Job options) is the reverse for downloads: Source = a `.zip` or a Mercury `compressed\*-transport.zip` on USB/UNC, Dest = a fast local disk. Mercury copies that one zip then unpacks on Dest. Source zip is kept unless **Move** is on. Catcher is still send-only (no pull).
+
 There is no setup, no admin prompt, and no .NET SDK required on the machine that runs it. The published folder includes the runtime.
 
 ### Where data lives
@@ -124,7 +126,7 @@ The sender pins the fingerprint. A mismatch is refused (possible MITM). There is
 
 Same-machine smoke test: public host `127.0.0.1`, public port and internal port both `8443`, bind `127.0.0.1`. That does not prove NAT.
 
-v1 sends **one zip pack** for a folder (or the source file as-is if you pick a single file). Catcher unpacks that zip into a folder tree in the receive folder and deletes the transport zip. Progress is shown. Per-file journal resume over HTTPS is later — restart the send if it fails. Disk copy (USB/UNC) still has resume, including unpack if you Stop during Unpacking.
+v1 sends **one zip pack** for a folder (or the source file as-is if you pick a single file). Catcher unpacks that zip into a folder tree in the receive folder and deletes the transport zip. Progress is shown. Per-file journal resume over HTTPS is later — restart the send if it fails. Disk copy (USB/UNC) still has resume, including unpack if you Stop during Unpacking. **Unpack zip** on Transfer is a local copy option (slow zip → fast dest); Catcher does not pull.
 
 ### Catcher vs sender
 

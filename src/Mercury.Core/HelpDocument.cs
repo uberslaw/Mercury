@@ -58,7 +58,7 @@ public static class HelpDocument
             Id = "options",
             Title = "Job options",
             Body =
-                "Job options order: Schedule + days + Overwrite, then Window + Verify, then Unlimited / Max / Dry Run / Move / Small Files / Skip Compressed / Ignore Storage Limit / RoboFlags / Retries / Wait.\n\n" +
+                "Job options order: Schedule + days + Overwrite, then Window + Verify, then Unlimited / Max / Dry Run / Move / Small Files / Unpack zip / Skip Compressed / Ignore Storage Limit / RoboFlags / Retries / Wait.\n\n" +
                 "Max throttles this job. The unit sits to the right of the box and follows the Global unit checkbox (1 MB/s = 8 Mbps). Stored caps stay MB/s.\n\n" +
                 "Global bandwidth Min / Unlimited / Max / Throttle Active PC apply to all jobs immediately. Min, Max, and Throttle boxes share one column, then the unit. Unlimited is a checkbox with no box; Max is disabled while Unlimited is on. The unit checkbox is labeled with the unit you are not using (MB/s while the boxes show Mbps, Mbps while they show MB/s). Click it to switch those boxes and Progress Speed.\n\n" +
                 "Throttle Active PC: while other programs are using the PC " +
@@ -72,6 +72,8 @@ public static class HelpDocument
                 "Move (default off) copies and verifies as usual, then deletes each source file only after every destination in the job has verified it. Cancel, failed copy, failed verify, or Dry Run leave the source. Cross-volume is copy + delete. Source folders are left in place even if they become empty.\n\n" +
                 "By default Mercury plans the job after enumerate: already-compressed and large sequential files start copying immediately while a pack worker zips small-file pockets (stored/uncompressed zip unless a sample shows deflate wins). " +
                 "Small Files is an override to pack every non-compressed file into a transport zip (USB / many tiny files), then unpack a normal folder tree and delete the zip. " +
+                "Unpack zip is the reverse for downloads: if Source is a .zip or a Mercury transport zip (compressed\\*-transport.zip), Mercury copies that one file then unpacks on the destination (the fast local disk). " +
+                "That is faster than reading thousands of tiny files from USB or a share. The source zip is kept unless Move is on. Catcher stays send-only (the sender pushes; there is no Catcher pull). " +
                 "Skip Compressed (default on) copies video, photos, audio, zip/7z/rar, ISO, and similar as files. " +
                 "If the whole job is already compressed, packing is skipped entirely (no zip-of-zips). " +
                 "Uncertain pockets sample about 256 MB (100–500 MB class, bounded by pocket size) and skip packing when it would not help. " +
