@@ -66,6 +66,15 @@ public class FreeSpaceTests
     }
 
     [Fact]
+    public void GetAvailableBytesHonorsCancelWithoutQuerying()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() =>
+            FreeSpace.GetAvailableBytes(Path.GetTempPath(), cts.Token));
+    }
+
+    [Fact]
     public async Task FailedJobClearsRunningBeforeFinalProgress()
     {
         var root = Path.Combine(Path.GetTempPath(), "mercury-space-fail-" + Guid.NewGuid().ToString("N"));

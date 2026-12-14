@@ -74,8 +74,13 @@ public static class PackPolicy
         return ext.Length > 0 && ToSet(options.PackExtensions).Contains(ext);
     }
 
-    public static bool ShouldSkipPacking(FileRecord file, JobOptions options, MagicPeekBudget? peek = null)
+    public static bool ShouldSkipPacking(
+        FileRecord file,
+        JobOptions options,
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (IsForcedPack(file.SourcePath, options) || IsForcedPack(file.RelativePath, options))
         {
             return false;
@@ -106,7 +111,7 @@ public static class PackPolicy
             return false;
         }
 
-        return FileClassifier.IsAlreadyCompressed(file, peek);
+        return FileClassifier.IsAlreadyCompressed(file, peek, cancellationToken);
     }
 
     public static void ApplySettings(JobOptions options, BandwidthSettings settings)

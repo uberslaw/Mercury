@@ -763,10 +763,16 @@ public class ProgressStatsLayoutTests
                     ["Adaptive", "One stream", "2 files", "4 files", "8 files", "2 ranges"],
                     checks.Select(c => Assert.IsType<string>(c.Content)).ToArray());
                 Assert.Equal(1, Grid.GetRow(line.CopyModeChecks));
-                Assert.Equal(1, Grid.GetColumn(line.CopyModeChecks));
-                Assert.Equal(3, Grid.GetColumnSpan(line.CopyModeChecks));
-                Assert.Equal(new Thickness(0, 2, 0, 2), line.CopyModeChecks.Margin);
+                Assert.Equal(0, Grid.GetColumn(line.CopyModeChecks));
+                Assert.Equal(1, Grid.GetColumnSpan(line.CopyModeChecks));
                 Assert.Same(line.StatsGrid, line.CopyModeChecks.Parent);
+                var quarter = line.StatsGrid.ActualWidth / ProgressStats.TableColumnCount;
+                Assert.True(
+                    Math.Abs(line.CopyModeChecks.Margin.Left - quarter) < 1.5,
+                    $"copy mode left edge must be one quarter of the stats width ({line.CopyModeChecks.Margin.Left} vs {quarter})");
+                Assert.Equal(2, line.CopyModeChecks.Margin.Top);
+                Assert.Equal(0, line.CopyModeChecks.Margin.Right);
+                Assert.Equal(2, line.CopyModeChecks.Margin.Bottom);
 
                 var speed = Pair(FindVisualChildren<StatPairText>(line), "Speed");
                 Assert.True(
@@ -789,9 +795,9 @@ public class ProgressStatsLayoutTests
                     WpfSta.Flush();
 
                     checks = CopyModeChecks(line);
-                    Assert.Equal(new Thickness(0, 2, 0, 2), line.CopyModeChecks.Margin);
+                    Assert.True(Math.Abs(line.CopyModeChecks.Margin.Left - quarter) < 1.5);
                     Assert.Equal(1, Grid.GetRow(line.CopyModeChecks));
-                    Assert.Equal(1, Grid.GetColumn(line.CopyModeChecks));
+                    Assert.Equal(0, Grid.GetColumn(line.CopyModeChecks));
                     for (var i = 0; i < checks.Length; i++)
                     {
                         Assert.True(
