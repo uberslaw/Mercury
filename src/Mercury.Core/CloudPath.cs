@@ -64,6 +64,37 @@ public static class FreeSpace
         throw new IOException(message);
     }
 
+    public static long? GetAvailableBytes(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!cancellationToken.CanBeCanceled)
+        {
+            return GetAvailableBytes(path);
+        }
+
+        // The native query has no timeout. Wait on another thread so Stop can leave
+        // this stage even when the destination never answers.
+        var probe = Task.Run(() => GetAvailableBytes(path));
+        try
+        {
+            probe.Wait(cancellationToken);
+            return probe.Result;
+        }
+        catch (OperationCanceledException)
+        {
+            _ = probe.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+            throw;
+        }
+        catch (AggregateException)
+        {
+            return null;
+        }
+    }
+
     public static long? GetAvailableBytes(string path)
     {
         try

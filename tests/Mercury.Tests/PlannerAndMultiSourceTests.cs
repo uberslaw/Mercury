@@ -230,6 +230,22 @@ public class TransferPlannerTests
     }
 
     [Fact]
+    public void BuildHonorsCancelBeforeClassifyingFiles()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var dest = @"Z:\dest\Job";
+        var mapping = new CopyMapping { Kind = SourceKind.Folder, SourceRoot = @"D:\src", DestRoot = dest };
+        var files = new[] { File("a.txt", 100, dest) };
+        Assert.Throws<OperationCanceledException>(() =>
+            TransferPlanner.Build(
+                new Job { Options = new JobOptions() },
+                files,
+                [mapping],
+                cancellationToken: cts.Token));
+    }
+
+    [Fact]
     public void UncertainPocketIsSampledThenCanMoveToStream()
     {
         var dest = @"Z:\dest\Job";
@@ -381,6 +397,19 @@ public class PackSampleTests
         {
             try { Directory.Delete(root, true); } catch { /* leftover */ }
         }
+    }
+
+    [Fact]
+    public void EvaluateHonorsCancelBeforeReadingFiles()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var files = new[]
+        {
+            new FileRecord { RelativePath = "a.bin", SourcePath = "a.bin", Size = 10 }
+        };
+        Assert.Throws<OperationCanceledException>(() =>
+            PackSample.Evaluate(files, cancellationToken: cts.Token));
     }
 
     [Fact]

@@ -106,6 +106,27 @@ public class FileClassifierTests
         Assert.True(audio.SequentialDominates);
         Assert.True(audio.ShouldProbeUnbuffered(UnbufferedIoPolicy.Default));
     }
+
+    [Fact]
+    public void ClassifyHonorsCancelBeforeOpening()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var peek = new MagicPeekBudget();
+        Assert.Throws<OperationCanceledException>(() =>
+            FileClassifier.Classify("notes.bin", 2 * 1024 * 1024, peek, cts.Token));
+    }
+
+    [Fact]
+    public void StalledBudgetSkipsLaterHeaderOpens()
+    {
+        var peek = new MagicPeekBudget();
+        Assert.True(peek.TryConsumeUnknown(2 * 1024 * 1024));
+        peek.Stall();
+        Assert.True(peek.Stalled);
+        Assert.False(peek.TryConsumeUnknown(2 * 1024 * 1024));
+        Assert.Equal(PayloadKind.Other, FileClassifier.Classify("missing-mercury-header.bin", 2 * 1024 * 1024, peek));
+    }
 }
 
 public class UnbufferedIoTests

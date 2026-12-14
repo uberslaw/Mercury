@@ -8,6 +8,9 @@ public static class CompressedMedia
     public static bool IsAlreadyCompressed(string? path) =>
         FileClassifier.IsAlreadyCompressed(path);
 
-    public static bool IsAlreadyCompressed(FileRecord file, MagicPeekBudget? peek = null) =>
-        FileClassifier.IsAlreadyCompressed(file, peek);
+    public static bool IsAlreadyCompressed(
+        FileRecord file,
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default) =>
+        FileClassifier.IsAlreadyCompressed(file, peek, cancellationToken);
 }

@@ -46,8 +46,10 @@ public static class PackSample
 
     public static PackSampleResult Evaluate(
         IReadOnlyList<FileRecord> files,
-        long sampleBytes = DefaultSampleBytes)
+        long sampleBytes = DefaultSampleBytes,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (files.Count == 0)
         {
             return new PackSampleResult { Reason = "empty pocket — skip packing" };
@@ -73,8 +75,8 @@ public static class PackSample
         var deflatePath = Path.Combine(dir, "deflate.zip");
         try
         {
-            var storedBytes = WriteSampleZip(storedPath, sample, CompressionLevel.NoCompression);
-            var deflateBytes = WriteSampleZip(deflatePath, sample, CompressionLevel.Optimal);
+            var storedBytes = WriteSampleZip(storedPath, sample, CompressionLevel.NoCompression, cancellationToken);
+            var deflateBytes = WriteSampleZip(deflatePath, sample, CompressionLevel.Optimal, cancellationToken);
             var raw = sample.Sum(f => f.Size);
             var avg = sample.Count == 0 ? 0 : raw / sample.Count;
             var deflateWins = deflateBytes > 0 && raw > 0 && deflateBytes < storedBytes * 0.85 && deflateBytes < raw * 0.85;
@@ -107,6 +109,10 @@ public static class PackSample
                 Reason = reason
             };
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             var many = files.Count >= TransferPlanner.CertainTinyFiles;
@@ -133,7 +139,11 @@ public static class PackSample
         }
     }
 
-    private static long WriteSampleZip(string zipPath, IReadOnlyList<FileRecord> files, CompressionLevel level)
+    private static long WriteSampleZip(
+        string zipPath,
+        IReadOnlyList<FileRecord> files,
+        CompressionLevel level,
+        CancellationToken cancellationToken)
     {
         using (var zipStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
         using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false))
@@ -141,6 +151,7 @@ public static class PackSample
             var buffer = new byte[64 * 1024];
             for (var i = 0; i < files.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var file = files[i];
                 if (!File.Exists(file.SourcePath))
                 {
@@ -153,6 +164,7 @@ public static class PackSample
                 int read;
                 while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     dst.Write(buffer, 0, read);
                 }
             }

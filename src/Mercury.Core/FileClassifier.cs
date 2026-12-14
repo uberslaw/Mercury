@@ -84,8 +84,13 @@ public static class FileClassifier
         return PayloadKind.Other;
     }
 
-    public static PayloadKind Classify(string? path, long size = 0, MagicPeekBudget? peek = null)
+    public static PayloadKind Classify(
+        string? path,
+        long size = 0,
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var fromExt = FromExtension(path);
         if (fromExt != PayloadKind.Other)
         {
@@ -97,7 +102,14 @@ public static class FileClassifier
             return PayloadKind.Other;
         }
 
-        return FromMagic(path) ?? PayloadKind.Other;
+        var header = ReadHeader(path, cancellationToken);
+        if (header.Stalled)
+        {
+            peek.Stall();
+            return PayloadKind.Other;
+        }
+
+        return header.Kind ?? PayloadKind.Other;
     }
 
     public static bool IsAlreadyCompressed(string? path) =>
@@ -135,8 +147,12 @@ public static class FileClassifier
         return set.ToArray();
     }
 
-    public static bool IsAlreadyCompressed(FileRecord file, MagicPeekBudget? peek = null)
+    public static bool IsAlreadyCompressed(
+        FileRecord file,
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (file.PayloadKind != PayloadKind.Other && IsAlreadyCompressed(file.PayloadKind))
         {
             return true;
@@ -147,7 +163,7 @@ public static class FileClassifier
             return true;
         }
 
-        return IsAlreadyCompressed(Classify(file.SourcePath, file.Size, peek));
+        return IsAlreadyCompressed(Classify(file.SourcePath, file.Size, peek, cancellationToken));
     }
 
     public static bool IsSequentialKind(PayloadKind kind) =>
@@ -164,26 +180,140 @@ public static class FileClassifier
             _ => "Other"
         };
 
-    public static PayloadKind? FromMagic(string path)
+    /// <summary>How long one header open may block before the rest of that scan stops opening files.</summary>
+    public static readonly TimeSpan HeaderOpenTimeout = TimeSpan.FromSeconds(2);
+
+    public static PayloadKind? FromMagic(string path) =>
+        ReadHeader(path, CancellationToken.None).Kind;
+
+    private readonly record struct MagicHeader(PayloadKind? Kind, bool Stalled);
+
+    private static MagicHeader ReadHeader(string path, CancellationToken cancellationToken)
     {
-        Span<byte> head = stackalloc byte[16];
-        int read;
+        cancellationToken.ThrowIfCancellationRequested();
+        FileStream? stream;
         try
         {
-            using var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite,
-                16,
-                FileOptions.SequentialScan);
-            read = stream.Read(head);
+            stream = OpenHeader(path, cancellationToken, out var stalled);
+            if (stalled)
+            {
+                return new MagicHeader(null, true);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch
         {
-            return null;
+            return default;
         }
 
+        if (stream is null)
+        {
+            return default;
+        }
+
+        try
+        {
+            Span<byte> head = stackalloc byte[16];
+            var read = stream.Read(head);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new MagicHeader(ClassifyHeader(head[..read]), false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return default;
+        }
+        finally
+        {
+            stream.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// FILE_FLAG_OPEN_NO_RECALL: read the header without downloading a cloud placeholder.
+    /// </summary>
+    private const FileOptions OpenNoRecall = (FileOptions)0x00100000;
+
+    private static FileStream? OpenHeader(string path, CancellationToken cancellationToken, out bool stalled)
+    {
+        stalled = false;
+        var open = Task.Run(() =>
+        {
+            try
+            {
+                var options = FileOptions.RandomAccess;
+                if (OperatingSystem.IsWindows())
+                {
+                    options |= OpenNoRecall;
+                }
+
+                return new FileStream(
+                    path,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite,
+                    16,
+                    options);
+            }
+            catch
+            {
+                return null;
+            }
+        });
+
+        try
+        {
+            if (open.Wait(HeaderOpenTimeout, cancellationToken))
+            {
+                return open.Result;
+            }
+        }
+        catch (AggregateException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            Abandon(open);
+            throw;
+        }
+
+        stalled = true;
+        Abandon(open);
+        return null;
+    }
+
+    private static void Abandon(Task<FileStream?> open)
+    {
+        _ = open.ContinueWith(
+            static task =>
+            {
+                try
+                {
+                    if (task.Status == TaskStatus.RanToCompletion)
+                    {
+                        task.Result?.Dispose();
+                    }
+                }
+                catch
+                {
+                    // The copy already moved on.
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+    }
+
+    private static PayloadKind? ClassifyHeader(ReadOnlySpan<byte> head)
+    {
+        var read = head.Length;
         if (read < 4)
         {
             return null;
@@ -298,6 +428,10 @@ public sealed class MagicPeekBudget
     private int _unknown;
     private readonly int _max;
     private readonly long _minBytes;
+    private bool _stalled;
+
+    /// <summary>A header open did not return. Later peeks on this budget are skipped.</summary>
+    public bool Stalled => _stalled;
 
     public MagicPeekBudget(int maxUnknownPeeks = MaxUnknownPeeks, long minPeekBytes = MinPeekBytes)
     {
@@ -309,7 +443,7 @@ public sealed class MagicPeekBudget
 
     public bool TryConsumeUnknown(long size)
     {
-        if (size < _minBytes || _unknown >= _max)
+        if (_stalled || size < _minBytes || _unknown >= _max)
         {
             return false;
         }
@@ -317,6 +451,8 @@ public sealed class MagicPeekBudget
         _unknown++;
         return true;
     }
+
+    public void Stall() => _stalled = true;
 }
 
 public sealed class PayloadInventory

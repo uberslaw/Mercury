@@ -52,8 +52,11 @@ public static class TransferPlanner
         Job job,
         IReadOnlyList<FileRecord> files,
         IReadOnlyList<CopyMapping> mappings,
-        MagicPeekBudget? peek = null)
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default,
+        Action<int, int>? examined = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         peek ??= MagicPeekBudget.ForPackSkip();
         var plan = new TransferPlan();
         var pending = files.Where(f => f.Status is not FileCopyStatus.Skipped).ToList();
@@ -74,9 +77,22 @@ public static class TransferPlanner
 
         var stream = new List<FileRecord>();
         var candidates = new List<FileRecord>();
-        foreach (var file in pending)
+        var lastReport = Environment.TickCount64;
+        for (var i = 0; i < pending.Count; i++)
         {
-            if (PackPolicy.ShouldSkipPacking(file, job.Options, peek))
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = pending[i];
+            if (examined is not null)
+            {
+                var now = Environment.TickCount64;
+                if (i == 0 || i == pending.Count - 1 || now - lastReport >= 500)
+                {
+                    examined(i + 1, pending.Count);
+                    lastReport = now;
+                }
+            }
+
+            if (PackPolicy.ShouldSkipPacking(file, job.Options, peek, cancellationToken))
             {
                 stream.Add(file);
                 continue;

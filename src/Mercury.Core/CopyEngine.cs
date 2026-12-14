@@ -169,7 +169,8 @@ public sealed class CopyEngine : ICopyEngine
                     var kind = FileClassifier.Classify(
                         unpackEntry ? record.RelativePath : record.SourcePath,
                         record.Size,
-                        unpackEntry ? null : peek);
+                        unpackEntry ? null : peek,
+                        cancellationToken);
                     record.PayloadKind = kind;
                     inventory.Add(kind, record.Size);
                     ZipPack.NoteFolders(folders, record.RelativePath);
@@ -190,9 +191,17 @@ public sealed class CopyEngine : ICopyEngine
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                if (peek.Stalled)
+                {
+                    log.Info(job.Id, name,
+                        "Stopped opening file headers after one file did not open within "
+                        + $"{FileClassifier.HeaderOpenTimeout.TotalSeconds:0} seconds. The rest keep their extension class.");
+                }
+
                 var nameNotes = DestNameAdjuster.Resolve(batch, job.Options.FixLongOrDuplicateNames);
                 foreach (var record in batch)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     journal.UpsertFile(record);
                 }
 
@@ -225,7 +234,7 @@ public sealed class CopyEngine : ICopyEngine
                 if (catcher is null)
                 {
                     reporter.Enter(CopyStageKind.CheckingDestinationSpace, JobStatus.Enumerating, "Checking destination space…");
-                    CheckSpacePerDestination(job, mappings, journal.GetFiles(), pack || unpack, journal, log, name);
+                    CheckSpacePerDestination(job, mappings, journal.GetFiles(), pack || unpack, journal, log, name, cancellationToken);
                 }
             }
             else
@@ -295,10 +304,24 @@ public sealed class CopyEngine : ICopyEngine
             io ??= UnbufferedIoSession.Create(job.Options, new PayloadInventory(), budget);
 
             var listed = journal.GetFiles();
-            var plan = TransferPlanner.Build(job, listed, mappings);
+            cancellationToken.ThrowIfCancellationRequested();
+            var headerPeek = MagicPeekBudget.ForPackSkip();
+            var plan = TransferPlanner.Build(
+                job,
+                listed,
+                mappings,
+                headerPeek,
+                cancellationToken,
+                (done, total) => reporter.Update($"Checking which files to pack… {done} of {total}"));
+            if (headerPeek.Stalled)
+            {
+                log.Info(job.Id, name,
+                    "Stopped opening file headers after one file did not open within "
+                    + $"{FileClassifier.HeaderOpenTimeout.TotalSeconds:0} seconds. The rest keep their extension class.");
+            }
             if (pack && catcher is null)
             {
-                if (!plan.HasPacking && !NeedsTransportZip(job, listed))
+                if (!plan.HasPacking && !NeedsTransportZip(job, listed, cancellationToken))
                 {
                     pack = false;
                     log.Info(job.Id, name,
@@ -311,7 +334,9 @@ public sealed class CopyEngine : ICopyEngine
                 var sampleSize = PackSample.ClampSampleBytes(TransferPlanner.SampleBytes, pocket.TotalBytes);
                 log.Info(job.Id, name,
                     $"Sampling pocket {pocket.Id} ({ByteFormatter.ToString(Math.Min(sampleSize, pocket.TotalBytes))}) to see if packing helps.");
-                var sample = PackSample.Evaluate(pocket.Files, sampleSize);
+                cancellationToken.ThrowIfCancellationRequested();
+                reporter.Update($"Sampling whether packing helps… {pocket.Id}");
+                var sample = PackSample.Evaluate(pocket.Files, sampleSize, cancellationToken);
                 log.Info(job.Id, name, sample.FormatLine());
                 TransferPlanner.ApplySample(plan, pocket, sample);
             }
@@ -865,7 +890,7 @@ public sealed class CopyEngine : ICopyEngine
                 needed = 0;
             }
 
-            var available = FreeSpace.GetAvailableBytes(mapping.DestRoot);
+            var available = FreeSpace.GetAvailableBytes(mapping.DestRoot, cancellationToken);
             if (available is not null)
             {
                 log.Info(job.Id, name, $"Destination free space ({JobDestinations.UserDest(mapping)}): {ByteFormatter.ToString(available.Value)}.");
@@ -882,7 +907,8 @@ public sealed class CopyEngine : ICopyEngine
         bool pack,
         JobJournal journal,
         IJobLog log,
-        string name)
+        string name,
+        CancellationToken cancellationToken)
     {
         if (job.Options.UnpackAfterCopy)
         {
@@ -897,6 +923,7 @@ public sealed class CopyEngine : ICopyEngine
 
         foreach (var group in mappings.GroupBy(m => JobDestinations.UserDest(m), StringComparer.OrdinalIgnoreCase))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var destFiles = files.Where(f => JobDestinations.BelongsTo(f.DestPath, group.Key)).ToList();
             var needed = destFiles.Sum(f => f.Size);
             if (pack)
@@ -904,7 +931,7 @@ public sealed class CopyEngine : ICopyEngine
                 needed *= 2;
             }
 
-            var available = FreeSpace.GetAvailableBytes(group.First().DestRoot);
+            var available = FreeSpace.GetAvailableBytes(group.First().DestRoot, cancellationToken);
             if (available is not null)
             {
                 log.Info(job.Id, name, $"Destination free space ({group.Key}): {ByteFormatter.ToString(available.Value)}.");
@@ -959,7 +986,11 @@ public sealed class CopyEngine : ICopyEngine
         return false;
     }
 
-    private static bool CopyBesideZip(Job job, FileRecord file, MagicPeekBudget? peek = null)
+    private static bool CopyBesideZip(
+        Job job,
+        FileRecord file,
+        MagicPeekBudget? peek = null,
+        CancellationToken cancellationToken = default)
     {
         if (job.Catcher is not null)
         {
@@ -971,10 +1002,10 @@ public sealed class CopyEngine : ICopyEngine
             return true;
         }
 
-        return PackPolicy.ShouldSkipPacking(file, job.Options, peek);
+        return PackPolicy.ShouldSkipPacking(file, job.Options, peek, cancellationToken);
     }
 
-    private static bool NeedsTransportZip(Job job, IReadOnlyList<FileRecord> files)
+    private static bool NeedsTransportZip(Job job, IReadOnlyList<FileRecord> files, CancellationToken cancellationToken)
     {
         if (!job.Options.PackAsZip)
         {
@@ -982,7 +1013,11 @@ public sealed class CopyEngine : ICopyEngine
         }
 
         var peek = MagicPeekBudget.ForPackSkip();
-        return files.Any(f => f.Status != FileCopyStatus.Skipped && !CopyBesideZip(job, f, peek));
+        return files.Any(f =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return f.Status != FileCopyStatus.Skipped && !CopyBesideZip(job, f, peek, cancellationToken);
+        });
     }
 
     private static CopyMapping PackDestination(Job job, IReadOnlyList<CopyMapping> mappings, string journalDir)
@@ -2123,10 +2158,10 @@ public sealed class CopyEngine : ICopyEngine
         var peek = MagicPeekBudget.ForPackSkip();
         var packable = catcherPack
             ? pending
-            : pending.Where(f => !CopyBesideZip(job, f, peek)).ToList();
+            : pending.Where(f => !CopyBesideZip(job, f, peek, cancellationToken)).ToList();
         var loose = catcherPack
             ? []
-            : pending.Where(f => CopyBesideZip(job, f, peek)).ToList();
+            : pending.Where(f => CopyBesideZip(job, f, peek, cancellationToken)).ToList();
         if (!copyLoose)
         {
             if (onlyThese is not null)

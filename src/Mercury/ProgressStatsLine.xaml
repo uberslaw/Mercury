@@ -10,16 +10,11 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <!-- Four equal columns match the stats UniformGrid. Column 1 is the Speed column
-                 on a single-job copy (Bytes | Speed). Copy mode uses that column boundary,
-                 never the measured width of Speed, Bytes, or the file name. -->
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <ItemsControl Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="4" ItemsSource="{Binding GridCells}">
+            <!-- Copy mode is not in the stats columns. A shared star column follows the
+                 measured width of Stage, Bytes, and This stage, and that width changes on
+                 every progress pulse, so the checkboxes slid left and right. Their left
+                 edge is one quarter of this grid, the Speed column on a single-job copy. -->
+            <ItemsControl Grid.Row="0" ItemsSource="{Binding GridCells}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <UniformGrid Columns="4"/>
@@ -35,11 +30,11 @@
             </ItemsControl>
             <StackPanel x:Name="CopyModeChecks"
                         Grid.Row="1"
-                        Grid.Column="1"
-                        Grid.ColumnSpan="3"
                         Orientation="Horizontal"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
+                        UseLayoutRounding="True"
+                        SnapsToDevicePixels="True"
                         Margin="0,2,0,2">
                 <StackPanel.Resources>
                     <Style x:Key="HeaderCopyCheck" TargetType="CheckBox" BasedOn="{StaticResource OptionsCheckBox}">
@@ -81,7 +76,7 @@
                          PreviewKeyDown="FilesAtOnceBox_PreviewKeyDown"/>
             </StackPanel>
             <!-- Types is on its own row: grow through the empty cells under Overall files, not over those stats. -->
-            <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4">
+            <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
