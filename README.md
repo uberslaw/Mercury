@@ -158,7 +158,7 @@ The queue is sequential (`MaxConcurrentJobs` stays 1). Raising concurrency is a 
 
 ## Build from source
 
-Windows 10/11 x64, .NET 10 SDK (to compile only; `global.json` pins SDK 10.0.401 with `rollForward: latestFeature`):
+Windows 10/11 x64, .NET 10 SDK (to compile only; `global.json` accepts any installed .NET 10 SDK from 10.0.100 up, `rollForward: latestFeature`, and uses the newest one):
 
 ```powershell
 dotnet test Mercury.slnx
